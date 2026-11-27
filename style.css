@@ -1,0 +1,287 @@
+/* ── 기본값 ── */
+:root {
+  --ink: #243b35;
+  --muted: #7b837c;
+  --green: #245b4b;
+  --line: #e3e7df;
+  --paper: #f7f8f3;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  font-family: 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+}
+a { color: inherit; }
+button, input, select, textarea { font: inherit; -webkit-tap-highlight-color: transparent; }
+button { border: 0; background: none; color: inherit; cursor: pointer; }
+button:hover { filter: brightness(.94); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button:focus-visible, a:focus-visible { outline: 3px solid #8aad88; outline-offset: 4px; }
+input, select, textarea {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  padding: 12px;
+  color: var(--ink);
+  max-width: 100%;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid #a6bda9; outline-offset: 1px; }
+textarea { resize: vertical; line-height: 1.9; font-size: 13px; width: 100%; min-height: 280px; }
+textarea.small { min-height: 100px; }
+h1 { font-size: 39px; line-height: 1.4; letter-spacing: -2.4px; margin: 15px 0 13px; font-weight: 600; }
+h1 em { font-style: normal; color: #53775b; }
+h2 { font-size: 20px; font-weight: 600; letter-spacing: -.7px; margin: 0; }
+h2 .count { font-size: 13px; color: #8e9a89; margin-left: 6px; }
+
+/* ── 공용 요소 ── */
+.primary, .secondary { padding: 12px 17px; border-radius: 7px; font-size: 12px; font-weight: 600; }
+.primary { background: var(--green); color: white; box-shadow: 0 3px 7px #163e3510; }
+.secondary { background: white; border: 1px solid var(--line); }
+.text-btn { font-size: 12px; padding: 8px 0; color: #69766d; }
+.icon-btn { font-size: 17px; width: 32px; height: 32px; }
+.danger { color: #ac5c4d; font-size: 11px; margin-top: 24px; }
+.eyebrow { font-size: 9px; letter-spacing: 2px; color: #74907d; font-weight: 700; }
+.muted { color: #8b9488; font-size: 11px; line-height: 1.8; }
+.tip { font-size: 11px; line-height: 1.9; color: #85917d; }
+.badge { border-radius: 5px; background: #edf2ea; color: #627e5a; font-size: 10px; padding: 4px 8px; display: inline-block; white-space: nowrap; }
+.badge.amber { background: #f4ead7; color: #9b783f; margin-left: auto; }
+.badge.demo { background: #f5efe0; color: #a38b54; }
+.empty-state { text-align: center; padding: 36px 15px; color: #8b9684; font-size: 12px; line-height: 2; }
+
+/* ── 레이아웃 ── */
+.app { display: flex; min-height: 100vh; }
+.workspace { margin-left: 242px; flex: 1; min-width: 0; }
+main { max-width: 1400px; margin: auto; padding: 38px 46px 0; }
+
+/* ── 사이드바 ── */
+.sidebar {
+  width: 242px;
+  position: fixed;
+  inset: 0 auto 0 0;
+  background: #fcfdf9;
+  border-right: 1px solid var(--line);
+  padding: 36px 22px;
+  display: flex;
+  flex-direction: column;
+}
+.brand { text-decoration: none; display: flex; align-items: center; gap: 11px; font-size: 23px; font-weight: 800; letter-spacing: -1.5px; }
+.brand small { display: block; font-size: 8px; letter-spacing: 2px; color: #8a948b; margin-top: 4px; }
+.brand-icon { font-size: 36px; color: var(--green); font-weight: 400; }
+.semester { margin: 43px 9px 18px; letter-spacing: 1.5px; font-size: 9px; color: #8c948c; display: flex; justify-content: space-between; }
+.semester span { letter-spacing: 0; }
+.nav { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; padding: 13px; border-radius: 8px; margin-bottom: 5px; font-size: 13px; }
+.nav.active { background: #e8eee4; color: var(--green); font-weight: 700; }
+.nav b { margin-left: auto; font-size: 11px; }
+.course-dot { width: 7px; height: 7px; background: #93a58b; border-radius: 50%; }
+.section-label { display: flex; justify-content: space-between; align-items: center; margin: 25px 10px 12px; color: var(--muted); font-size: 11px; }
+.section-label button { font-size: 22px; }
+.sidebar-bottom { margin-top: auto; padding: 24px 9px 0; }
+.sidebar-bottom p { font-size: 10px; color: #8b938b; line-height: 1.9; }
+.storage-dot { font-size: 11px; }
+.storage-dot::before { content: ''; display: inline-block; width: 6px; height: 6px; background: #75a07c; border-radius: 50%; margin-right: 7px; }
+
+/* ── 상단 바 ── */
+.topbar { height: 76px; border-bottom: 1px solid var(--line); padding: 0 46px; display: flex; justify-content: space-between; align-items: center; color: #8b948d; font-size: 11px; }
+.topbar b { font-weight: 500; color: var(--ink); }
+.slash { margin: 0 12px; color: #bec6bb; }
+
+/* ── 첫 화면 (도면 그림) ── */
+.hero { min-height: 302px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 25px; }
+.hero p { font-size: 12px; color: #7a857a; line-height: 1.9; margin: 0 0 22px; }
+.blueprint {
+  background-color: #edf1e7;
+  background-image: linear-gradient(#b2c1a823 1px, transparent 1px), linear-gradient(90deg, #b2c1a823 1px, transparent 1px);
+  background-size: 19px 19px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  min-height: 280px;
+  max-height: 302px;
+}
+.plan { position: absolute; width: 215px; height: 174px; top: 38px; left: 50%; transform: translateX(-50%) rotate(-8deg); border: 4px double #7f96766e; }
+.plan::before { content: ''; position: absolute; inset: 14px; border: 1px solid #92a2894d; }
+.wall { position: absolute; background: #92a4857a; }
+.wall.a { height: 3px; width: 110px; top: 94px; left: 0; }
+.wall.b { height: 85px; width: 3px; left: 108px; top: 0; }
+.wall.c { height: 3px; right: 0; top: 47px; width: 53px; }
+.door { position: absolute; border: 1px solid #8e9e80; border-bottom: 0; width: 48px; height: 48px; left: 110px; top: 48px; border-radius: 0 100% 0 0; }
+.plan-label { position: absolute; top: 115px; left: 32px; font-size: 10px; color: #839578; }
+.dimension { position: absolute; bottom: -22px; left: -5px; font-size: 6px; letter-spacing: 2px; color: #87987e; }
+.cross { position: absolute; color: #91a384; font-size: 18px; }
+.c1 { left: -25px; top: -25px; }
+.c2 { right: -25px; bottom: -25px; }
+.blueprint-note { position: absolute; bottom: 17px; left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.blueprint-note span { font-size: 8px; color: #8b9b81; }
+.blueprint-note b { font-size: 10px; font-weight: 500; color: #788b6b; }
+
+.notice { display: flex; align-items: center; gap: 13px; background: #f0f2e9; border: 1px solid #e4e8d9; border-radius: 8px; margin: 28px 0 34px; padding: 16px 19px; }
+.notice-icon { border: 1px solid #85977a; border-radius: 50%; width: 18px; height: 18px; text-align: center; font-size: 11px; }
+.notice b { font-size: 11px; font-weight: 600; }
+.notice p { font-size: 10px; color: #7e8877; margin: 5px 0 0; line-height: 1.7; }
+
+/* ── 수업 목록 ── */
+.section-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.section-heading p { font-size: 11px; color: #8a9387; margin: 7px 0 0; }
+.search { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: #fdfefa; padding-left: 12px; gap: 3px; }
+.search span { font-size: 21px; color: #84917e; }
+.search input { border: 0; background: transparent; font-size: 11px; width: 205px; }
+.lesson-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.lesson-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 21px; text-align: left; min-height: 195px; position: relative; transition: transform .15s, border-color .15s; }
+.lesson-card:hover { transform: translateY(-3px); border-color: #9bad92; }
+.lesson-card.current { border-color: #648767; box-shadow: 0 0 0 1px #648767; }
+.lesson-card h3 { font-size: 15px; line-height: 1.6; letter-spacing: -.5px; margin: 17px 0 7px; overflow-wrap: anywhere; }
+.card-top { display: flex; justify-content: space-between; align-items: center; }
+.card-icon { font-size: 24px; color: #6c8872; background: #f1f5ed; border-radius: 8px; width: 38px; height: 38px; display: grid; place-items: center; }
+.card-date { font-size: 10px; color: #9ba095; }
+.card-bottom { display: flex; justify-content: space-between; border-top: 1px solid #f0f2ec; margin-top: 19px; padding-top: 12px; font-size: 10px; color: #87917f; }
+.add-card { border-style: dashed; background: transparent; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #7d8e76; min-height: 210px; }
+.add-card strong { font-size: 24px; font-weight: 400; }
+.no-results { grid-column: 1 / -1; padding: 35px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
+.no-results p { font-size: 12px; color: var(--muted); }
+
+/* ── 수업 상세 ── */
+.detail { margin-top: 28px; border: 1px solid var(--line); background: white; border-radius: 12px; overflow: hidden; scroll-margin-top: 20px; }
+.detail-top { display: flex; justify-content: space-between; align-items: center; padding: 26px 28px; }
+.detail-top h2 { margin: 9px 0 6px; }
+.detail-actions { display: flex; gap: 13px; align-items: center; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 28px; gap: 28px; overflow: auto; }
+.tabs button { padding: 16px 0; font-size: 12px; white-space: nowrap; color: #8b9586; border-bottom: 2px solid transparent; }
+.tabs [aria-selected="true"] { color: var(--green); border-color: var(--green); font-weight: 700; }
+.tabs span { font-size: 10px; margin-left: 5px; }
+#panel { padding: 26px 28px; }
+
+/* 자료 탭 */
+.dropzone { border: 1px dashed #b7c7aa; border-radius: 8px; padding: 25px; text-align: center; background: #f9fbf5; cursor: pointer; }
+.dropzone.dragover { background: #e1ecd7; border-color: var(--green); }
+.dropzone b { display: block; font-size: 13px; margin: 8px; }
+.dropzone p { font-size: 10px; color: #8d9884; margin: 6px; }
+.upload-symbol { font-size: 26px; color: #6a8863; }
+.file-row { display: flex; align-items: center; gap: 12px; padding: 16px 0; border-bottom: 1px solid #edf0e8; }
+.file-row button { font-size: 11px; }
+.file-row audio { width: 210px; height: 33px; }
+.file-icon { background: #f0f4eb; color: #75896b; border-radius: 6px; font-size: 10px; padding: 10px; min-width: 44px; text-align: center; }
+.file-info { flex: 1; min-width: 0; }
+.file-info b { font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-info small { font-size: 10px; color: #8c9586; display: block; margin-top: 5px; }
+
+/* 노트·질문 탭 */
+.note-layout { display: grid; grid-template-columns: 1fr 240px; gap: 22px; }
+.field-label { display: flex; justify-content: space-between; font-size: 12px; margin: 0 0 10px; }
+.save-status { font-size: 10px; color: #7e9372; }
+.note-tools { display: flex; gap: 10px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+.side-note { background: #f5f7f0; padding: 18px; border-radius: 8px; font-size: 11px; line-height: 1.9; color: #7b8c70; }
+.side-note h3 { font-size: 12px; color: #55724c; margin: 0 0 10px; }
+.side-note p { margin: 8px 0; }
+.side-note hr { border: 0; border-top: 1px solid #dfe7d8; }
+#question-ref { width: 100%; margin-top: 10px; }
+.question-item { background: #f7f9f3; border-radius: 8px; padding: 17px; margin-top: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-item p { margin: 8px 0; font-size: 13px; }
+.question-item small { color: #8a957f; font-size: 10px; }
+.question-item button { float: right; font-size: 11px; }
+
+/* 복습 탭 */
+.review-top { display: flex; justify-content: space-between; font-size: 12px; }
+.progress-track { height: 5px; background: #edf1e7; border-radius: 5px; margin: 18px 0; }
+.progress-fill { background: #719062; height: 100%; border-radius: 5px; }
+.check-row { padding: 17px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: center; font-size: 13px; }
+.check-row input { accent-color: var(--green); width: 17px; height: 17px; }
+
+footer { display: flex; gap: 15px; align-items: center; padding: 32px 0 24px; font-size: 10px; color: #a1a89b; }
+footer span:last-child { margin-left: auto; font-size: 8px; letter-spacing: 1.5px; }
+
+/* ── 대화상자·알림 ── */
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 26px; width: min(520px, 92vw); color: var(--ink); box-shadow: 0 25px 90px #193c3030; }
+dialog::backdrop { background: #14322a66; backdrop-filter: blur(3px); }
+dialog form > label { display: block; font-size: 12px; margin-top: 18px; }
+dialog label input, dialog label select { display: block; width: 100%; margin-top: 7px; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 17px; }
+.modal-head h2 { font-size: 19px; overflow-wrap: anywhere; }
+.modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.course-form input { display: block; width: 100%; margin: 10px 0 16px; }
+#info-content { line-height: 1.9; font-size: 13px; }
+#preview-dialog { width: min(1000px, 95vw); }
+#preview-body img { max-width: 100%; max-height: 72vh; display: block; margin: auto; }
+#preview-body iframe { width: 100%; height: 72vh; border: 0; }
+#preview-body audio, #preview-body video { width: 100%; }
+#preview-body pre { white-space: pre-wrap; max-height: 65vh; overflow: auto; font-size: 13px; }
+#preview-body > button { margin-top: 15px; }
+#toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); background: #244e3e; color: white; border-radius: 8px; padding: 13px 22px; font-size: 12px; box-shadow: 0 4px 24px #1d382430; z-index: 1000; display: none; max-width: 90vw; }
+
+/* ── 화면 크기별 ── */
+@media (min-width: 1550px) {
+  main { padding-top: 48px; }
+  .hero { min-height: 330px; }
+  .blueprint { max-height: 330px; }
+}
+
+@media (max-width: 1100px) {
+  .sidebar { width: 205px; padding: 30px 15px; }
+  .workspace { margin-left: 205px; }
+  main { padding: 30px 28px 0; }
+  .topbar { padding: 0 28px; }
+  .hero { grid-template-columns: 1.2fr .8fr; }
+  .plan { transform: translateX(-50%) rotate(-8deg) scale(.85); }
+  .lesson-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .note-layout { grid-template-columns: 1fr; }
+  .file-row audio { width: 160px; }
+}
+
+@media (max-width: 760px) {
+  .app { display: block; }
+  .workspace { margin: 0; }
+  .sidebar { position: static; width: 100%; padding: 16px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .brand { font-size: 20px; }
+  .brand small { font-size: 7px; }
+  .brand-icon { font-size: 30px; }
+  .semester { display: none; }
+  .sidebar > .nav { width: auto; margin: 15px 0 0; padding: 8px 10px; font-size: 11px; }
+  .section-label { margin: 10px 8px 0; }
+  #courses { display: flex; gap: 5px; overflow: auto; margin-top: 4px; }
+  #courses .nav { white-space: nowrap; width: auto; padding: 8px; font-size: 11px; }
+  .sidebar-bottom { padding: 10px 8px 0; }
+  .sidebar-bottom p { display: none; }
+  .sidebar-bottom .text-btn { float: right; padding: 0; }
+  .storage-dot { display: inline-block; font-size: 10px; }
+  .topbar { height: 54px; padding: 0 20px; }
+  main { padding: 25px 20px 0; }
+  .hero { grid-template-columns: 1.25fr .75fr; gap: 8px; min-height: 270px; }
+  h1 { font-size: 29px; letter-spacing: -1.6px; }
+  .eyebrow { font-size: 7px; letter-spacing: 1.5px; }
+  .hero p { font-size: 10px; }
+  .blueprint { min-height: 245px; max-height: 270px; }
+  .plan { transform: translateX(-50%) rotate(-8deg) scale(.57); top: 15px; }
+  .blueprint-note { left: 12px; right: 10px; bottom: 30px; }
+  .blueprint-note b { font-size: 9px; }
+  .notice { margin: 22px 0; padding: 13px; }
+  .notice > .badge { display: none; }
+  .section-heading { align-items: flex-start; gap: 12px; }
+  .search input { width: 140px; padding: 9px; font-size: 10px; }
+  .lesson-grid { gap: 12px; }
+  .lesson-card { padding: 15px; }
+  .lesson-card h3 { font-size: 13px; }
+  .card-bottom, .badge { font-size: 9px; }
+  .detail-top { padding: 20px; align-items: flex-start; }
+  .detail-top h2 { font-size: 18px; }
+  .detail-actions { gap: 3px; }
+  .detail-actions .secondary { font-size: 10px; padding: 8px; }
+  .tabs { padding: 0 20px; gap: 22px; }
+  #panel { padding: 20px; }
+  .file-row { flex-wrap: wrap; }
+  .file-row audio { order: 5; width: 100%; }
+  footer { font-size: 9px; flex-wrap: wrap; }
+  footer span:last-child { display: none; }
+}
+
+@media (max-width: 420px) {
+  .hero { display: block; min-height: 230px; }
+  .hero h1 { font-size: 27px; }
+  .hero h1 br { display: none; }
+  .blueprint { display: none; }
+  .lesson-grid { grid-template-columns: 1fr; }
+  .section-heading { flex-direction: column; }
+  .search, .search input { width: 100%; }
+}

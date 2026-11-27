@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#163e35">
+  <title>공학노트 — 나의 수업을 이해하는 공간</title>
+  <meta name="description" content="건축공학 수업자료, 필기, 녹음을 한곳에서 정리하는 개인 공부방.">
+  <!-- 웹 호스팅(GitHub Pages)에서도 외부 요청을 막도록 같은 보안 정책을 둡니다. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; frame-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <!-- 사이드바: 과목 목록 -->
+  <aside class="sidebar">
+    <a class="brand" href="#"><span class="brand-icon">▧</span><span>공학노트<small>ENGINEERING NOTE</small></span></a>
+    <div class="semester">MY STUDY SPACE <span>v0.3</span></div>
+    <button class="nav active" data-view="all">▦ <span>나의 수업</span><b id="total">0</b></button>
+    <div class="section-label">과목별 공부방 <button id="add-course" aria-label="과목 추가">＋</button></div>
+    <div id="courses"></div>
+    <div class="sidebar-bottom">
+      <div class="storage-dot">이 브라우저에 저장 중</div>
+      <p>파일과 노트는 현재 기기에 보관돼요.<br>기기를 바꾸면 자동으로 이어지지 않아요.</p>
+      <button class="text-btn" id="guide">사용 안내 ↗</button>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <span>나의 공부방 <span class="slash">/</span> <b id="breadcrumb">전체 수업</b></span>
+      <button class="text-btn" id="export-all">노트 내보내기 ↓</button>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">BUILD YOUR UNDERSTANDING</div>
+          <h1>흩어진 수업을,<br><em>하나의 이해로.</em></h1>
+          <p>교수님의 자료, 나의 필기, 그날의 설명까지.<br>수업 한 회차를 한곳에 모으고 차근차근 이해해요.</p>
+          <button class="primary" id="new-lesson">＋ 새 수업 만들기</button>
+        </div>
+        <div class="blueprint" aria-hidden="true">
+          <div class="plan">
+            <div class="wall a"></div><div class="wall b"></div><div class="wall c"></div><div class="door"></div>
+            <span class="plan-label">자료 + 필기 + 녹음</span>
+            <span class="dimension">YOUR KNOWLEDGE, CONNECTED</span>
+            <div class="cross c1">＋</div><div class="cross c2">＋</div>
+          </div>
+          <div class="blueprint-note"><span>01 / 수업을 쌓는 공간</span><b>매일 조금 더, 단단하게.</b></div>
+        </div>
+      </section>
+
+      <div class="notice">
+        <span class="notice-icon">i</span>
+        <div>
+          <b>내가 모으고 정리하는 공부방</b>
+          <p>수업자료를 모으고, Claude에서 받은 요약·정리를 정리 노트에 붙여 넣으세요. 입력한 노트는 자동으로 저장돼요.</p>
+        </div>
+        <span class="badge amber">직접 정리</span>
+      </div>
+
+      <!-- 수업 목록 -->
+      <section class="lessons-section">
+        <div class="section-heading">
+          <div>
+            <h2><span id="list-name">나의 수업</span> <span id="lesson-count" class="count"></span></h2>
+            <p>이해가 쌓이는 작은 기록들</p>
+          </div>
+          <label class="search"><span>⌕</span><input id="search" placeholder="수업 이름, 과목 검색" aria-label="수업 검색"></label>
+        </div>
+        <div id="lesson-grid" class="lesson-grid"></div>
+      </section>
+
+      <!-- 수업 상세 -->
+      <section id="lesson-detail" class="detail" hidden>
+        <div class="detail-top">
+          <div>
+            <span id="detail-course" class="eyebrow"></span>
+            <h2 id="detail-title"></h2>
+            <span id="detail-date" class="muted"></span>
+          </div>
+          <div class="detail-actions">
+            <button class="secondary" id="edit-lesson">수업 수정</button>
+            <button class="icon-btn" id="close-detail" aria-label="수업 닫기">✕</button>
+          </div>
+        </div>
+        <div class="tabs" role="tablist">
+          <button role="tab" data-tab="materials">자료 모아보기 <span id="file-count">0</span></button>
+          <button role="tab" data-tab="notes">정리 노트</button>
+          <button role="tab" data-tab="questions">질문 노트</button>
+          <button role="tab" data-tab="review">복습 체크</button>
+        </div>
+        <div id="panel" role="tabpanel"></div>
+      </section>
+
+      <footer>공학노트 <span>배운 것을 모으고, 이해한 것을 남기다.</span><span>PERSONAL STUDY WORKSPACE</span></footer>
+    </main>
+  </div>
+</div>
+
+<!-- 새 수업 / 수업 수정 -->
+<dialog id="lesson-dialog">
+  <form id="lesson-form">
+    <div class="modal-head"><h2 id="lesson-dialog-title">새 수업 만들기</h2><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <p class="muted">수업자료와 필기, 녹음을 같은 수업에 모아 주세요.</p>
+    <label>과목<select id="lesson-course" required></select></label>
+    <label>수업 이름<input id="lesson-name" maxlength="100" placeholder="예: 5주차 · 보의 반력과 평형조건" required></label>
+    <label>수업 날짜<input id="lesson-date" type="date" required></label>
+    <div class="modal-footer"><button type="button" class="secondary" data-close>취소</button><button class="primary" type="submit">저장하기</button></div>
+  </form>
+</dialog>
+
+<!-- 과목 추가 -->
+<dialog id="course-dialog">
+  <form id="course-form" class="course-form">
+    <div class="modal-head"><h2>과목 추가</h2><button type="button" class="icon-btn" data-close aria-label="닫기">✕</button></div>
+    <label for="course-name">과목 이름</label>
+    <input id="course-name" required maxlength="40" placeholder="예: 건축환경">
+    <button class="primary" type="submit">추가하기</button>
+  </form>
+</dialog>
+
+<!-- 안내 메시지 -->
+<dialog id="info-dialog">
+  <div class="modal-head"><h2 id="info-title"></h2><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+  <div id="info-content"></div>
+</dialog>
+
+<!-- 파일 미리보기 -->
+<dialog id="preview-dialog">
+  <div class="modal-head"><h2 id="preview-title"></h2><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+  <div id="preview-body"></div>
+</dialog>
+
+<template id="guide-content">
+  <p><b>1.</b> 과목을 선택하고 새 수업을 만드세요.<br>
+     <b>2.</b> PPT·PDF·필기·녹음을 같은 수업에 넣으세요.<br>
+     <b>3.</b> Claude에서 받은 요약·정리를 정리 노트에 붙여 넣으세요. 입력 내용은 자동 저장되며 노트 저장 버튼도 사용할 수 있어요.<br>
+     <b>4.</b> 복습 체크로 이해 정도를 기록하세요.</p>
+  <p><b>저장 위치</b><br>자료와 노트는 현재 기기의 현재 브라우저에만 저장돼요. 사이트 데이터를 지우면 삭제되며 다른 기기로 자동 동기화되지 않아요. 중요한 원본은 따로 보관하고, 노트는 내보내기를 사용해 주세요.</p>
+  <p><b>직접 정리하는 공부방</b><br>사이트에는 AI 연결이 없으며 자료를 AI 서비스로 보내지 않아요. Claude에서 직접 받은 답변을 붙여 넣거나 PDF·TXT·MD 파일로 보관하세요. 체험용 예시는 실제 파일의 분석 결과가 아니에요.</p>
+  <p><b>지원 범위</b><br>PDF·일반 이미지·텍스트 미리보기와 브라우저가 지원하는 녹음 재생을 제공해요. PPT·HEIC는 원본 다운로드로 확인해요.</p>
+</template>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file-input" multiple hidden>
+<script src="app.js"></script>
+</body>
+</html>

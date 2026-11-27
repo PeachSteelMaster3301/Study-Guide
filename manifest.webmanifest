@@ -1,0 +1,14 @@
+{
+  "name": "공학노트",
+  "short_name": "공학노트",
+  "description": "건축공학 수업자료, 필기, 녹음을 한곳에서 정리하는 개인 공부방.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f8f3",
+  "theme_color": "#163e35",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

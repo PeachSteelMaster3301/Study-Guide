@@ -1,0 +1,603 @@
+'use strict';
+
+// ════════════════════════════════════════════
+//  설정
+// ════════════════════════════════════════════
+const DB_NAME = 'gonghak-note-v1';
+const DB_VERSION = 2;            // 스키마를 바꾸면 올리고 openDb()의 업그레이드에서 기존 데이터를 보존할 것
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
+const NOTE_SAVE_DELAY = 250;
+const SEARCH_DELAY = 120;
+
+// 확장자 → 파일 종류. 업로드 허용 목록도 이것으로 정해집니다.
+const FILE_KINDS = {
+  pdf: 'pdf', ppt: 'document', pptx: 'document',
+  png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', heic: 'image',
+  mp3: 'audio', m4a: 'audio', wav: 'audio', aac: 'audio', ogg: 'audio', webm: 'audio',
+  mp4: 'video', txt: 'text', md: 'text',
+};
+
+const CHECKS = [
+  '핵심 개념을 내 말로 설명할 수 있다',
+  '공식의 기호, 단위, 적용 조건을 확인했다',
+  '예제의 풀이 과정을 스스로 따라 풀었다',
+  '불명확한 필기·설명을 원본과 대조했다',
+  '남은 질문을 질문 노트에 적었다',
+];
+
+const NOTE_TEMPLATE = '## 핵심 개념\n\n## 공식 · 기호 · 단위\n\n## 적용 조건과 가정\n\n## 예제 풀이\n\n## 자료 근거 (파일명 · 페이지/시간)\n\n## 내 해석\n\n## 추가 확인할 내용\n';
+
+function initialState() {
+  return {
+    courses: ['구조역학', '건축시공', '건축재료'],
+    lessons: [{
+      id: 'sample-beam', course: '구조역학', name: '보의 반력과 평형조건', date: today(), demo: true,
+      notes: '[체험용 예시 노트 — 업로드 자료의 분석 결과가 아닙니다]\n\n오늘의 학습 목표\n• 자유물체도를 그리고 지점 반력을 표시하기\n• 하중의 방향과 단위를 확인하기\n• 평형조건을 적용하기 전 문제의 가정 확인하기\n\n직접 확인할 내용\n• 이 예제의 지점은 핀인가, 롤러인가?\n• 적용한 평형식의 부호 기준은 무엇인가?\n\n새 수업을 만들고 실제 자료와 자신의 설명을 넣어 보세요.',
+      questions: [], checks: [], created: Date.now(),
+    }],
+  };
+}
+
+// ════════════════════════════════════════════
+//  작은 도구들
+// ════════════════════════════════════════════
+const $ = sel => document.querySelector(sel);
+const uid = () => crypto.randomUUID();
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const formatSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// html`...` : 끼워 넣는 값은 자동으로 이스케이프합니다. 배열은 이어 붙이고, 다른 html`` 결과는 그대로 둡니다.
+class Html { constructor(s) { this.s = s } toString() { return this.s } }
+const show = v => v == null || v === false ? '' : Array.isArray(v) ? v.map(show).join('') : v instanceof Html ? v.s : esc(v);
+const html = (strings, ...values) => new Html(strings.reduce((out, s, i) => out + s + (i < values.length ? show(values[i]) : ''), ''));
+
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.style.display = 'block';
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.style.display = 'none' }, 3500);
+}
+
+function info(title, body) {
+  $('#info-title').textContent = title;
+  $('#info-content').innerHTML = body;
+  $('#info-dialog').showModal();
+}
+
+function download(data, name, type = 'text/markdown;charset=utf-8') {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// 화면에 붙인 파일 주소는 다른 화면으로 넘어갈 때 한꺼번에 해제합니다.
+let objectUrls = [];
+function urlFor(blob) { const url = URL.createObjectURL(blob); objectUrls.push(url); return url }
+function releaseUrls() { objectUrls.forEach(URL.revokeObjectURL); objectUrls = [] }
+
+// ════════════════════════════════════════════
+//  저장소 (IndexedDB)
+//   meta  : 'state' → { courses, lessons }
+//   files : { id, lessonId, name, size, ext, kind, blob, created }  (lessonId 인덱스)
+// ════════════════════════════════════════════
+let db;
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+      const files = d.objectStoreNames.contains('files') ? req.transaction.objectStore('files') : d.createObjectStore('files', { keyPath: 'id' });
+      if (!files.indexNames.contains('lessonId')) files.createIndex('lessonId', 'lessonId');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+const result = req => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error) });
+
+function write(store, fn) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    try { fn(tx.objectStore(store)) } catch (e) { reject(e); return }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || Error('저장이 중단됐어요.'));
+  });
+}
+
+// 파일 원본(blob)을 읽지 않도록 개수·키는 인덱스로만 가져옵니다.
+const fileIndex = () => db.transaction('files').objectStore('files').index('lessonId');
+const countFiles = lessonId => result(fileIndex().count(lessonId));
+const listFiles = lessonId => result(fileIndex().getAll(lessonId));
+
+function countAllFiles() {
+  return new Promise((resolve, reject) => {
+    const counts = new Map();
+    const req = fileIndex().openKeyCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return resolve(counts);
+      counts.set(cursor.key, (counts.get(cursor.key) || 0) + 1);
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function deleteLessonFiles(lessonId) {
+  const keys = await result(fileIndex().getAllKeys(lessonId));
+  await write('files', s => keys.forEach(k => s.delete(k)));
+}
+
+const loadState = () => result(db.transaction('meta').objectStore('meta').get('state'));
+const persist = () => write('meta', s => s.put(state, 'state'));
+
+async function save() {
+  try { await persist(); return true }
+  catch { toast('저장하지 못했어요. 저장 공간과 브라우저 설정을 확인해 주세요.'); return false }
+}
+
+// ════════════════════════════════════════════
+//  화면 상태
+// ════════════════════════════════════════════
+let state;
+const ui = { filter: 'all', selected: null, tab: 'materials', editing: null };
+const currentLesson = () => state.lessons.find(l => l.id === ui.selected);
+
+// ════════════════════════════════════════════
+//  수업 목록
+// ════════════════════════════════════════════
+const cardIcon = course => course.includes('역학') ? '⌁' : course.includes('재료') ? '▧' : '▤';
+
+function cardHTML(l, fileCount) {
+  const review = l.checks.length === CHECKS.length ? '복습 완료 ✓' : `복습 ${l.checks.length}/${CHECKS.length}`;
+  return html`
+    <button class="lesson-card ${ui.selected === l.id ? 'current' : ''}" data-lesson="${l.id}">
+      <div class="card-top">
+        <span class="card-icon">${cardIcon(l.course)}</span>
+        <span class="badge ${l.demo ? 'demo' : ''}">${l.demo ? '체험용 예시' : l.course}</span>
+      </div>
+      <h3>${l.name}</h3>
+      <span class="card-date">${l.date.replaceAll('-', '. ')} · ${l.course}</span>
+      <div class="card-bottom"><span>자료 ${fileCount}개 · 질문 ${l.questions.length}개</span><span>${review} ↗</span></div>
+    </button>`;
+}
+
+async function renderList() {
+  const counts = await countAllFiles();
+  const { filter } = ui;
+  const query = $('#search').value.trim().toLowerCase();
+  const lessons = state.lessons.filter(l =>
+    (filter === 'all' || l.course === filter) &&
+    (!query || (l.name + ' ' + l.course).toLowerCase().includes(query)));
+
+  $('#total').textContent = state.lessons.length;
+  $('[data-view="all"]').classList.toggle('active', filter === 'all');
+  $('#courses').innerHTML = html`${state.courses.map(c => html`
+    <button class="nav ${filter === c ? 'active' : ''}" data-course="${c}">
+      <span class="course-dot"></span><span>${c}</span><b>${state.lessons.filter(l => l.course === c).length}</b>
+    </button>`)}`;
+  $('#breadcrumb').textContent = filter === 'all' ? '전체 수업' : filter;
+  $('#list-name').textContent = filter === 'all' ? '나의 수업' : filter;
+  $('#lesson-count').textContent = lessons.length;
+
+  const tail = query && !lessons.length
+    ? html`<div class="no-results">검색 결과가 없어요.<p>다른 수업 이름이나 과목으로 검색해 보세요.</p></div>`
+    : html`<button class="lesson-card add-card" data-add-lesson><strong>＋</strong><span>새로운 수업을 기록해요</span><small>자료 · 필기 · 녹음을 한곳에</small></button>`;
+  $('#lesson-grid').innerHTML = html`${lessons.map(l => cardHTML(l, counts.get(l.id) || 0))}${tail}`;
+}
+
+// 카드 하나만 갱신합니다 (자료 수·질문 수·복습 진행이 바뀌었을 때).
+async function updateCard(l) {
+  const card = $('#lesson-grid').querySelector(`[data-lesson="${CSS.escape(l.id)}"]`);
+  if (card) card.outerHTML = cardHTML(l, await countFiles(l.id));
+}
+
+// ════════════════════════════════════════════
+//  수업 열기·닫기·만들기
+// ════════════════════════════════════════════
+async function openLesson(id) {
+  await flushNote();
+  ui.selected = id;
+  ui.tab = 'materials';
+  await renderList();
+  await renderDetail();
+  $('#lesson-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function closeLesson() {
+  await flushNote();
+  ui.selected = null;
+  await renderDetail();
+  await renderList();
+}
+
+function showLessonForm(id = null) {
+  ui.editing = id;
+  const l = state.lessons.find(x => x.id === id);
+  $('#lesson-dialog-title').textContent = id ? '수업 수정' : '새 수업 만들기';
+  $('#lesson-course').innerHTML = html`${state.courses.map(c => html`<option>${c}</option>`)}`;
+  $('#lesson-course').value = l?.course || (ui.filter !== 'all' ? ui.filter : state.courses[0]);
+  $('#lesson-name').value = l?.name || '';
+  $('#lesson-date').value = l?.date || today();
+  $('#lesson-dialog').showModal();
+  $('#lesson-name').focus();
+}
+
+async function submitLessonForm(e) {
+  e.preventDefault();
+  const name = $('#lesson-name').value.trim();
+  if (!name) return;
+  const values = { name, course: $('#lesson-course').value, date: $('#lesson-date').value };
+  const editing = ui.editing;
+  let id = editing;
+  if (editing) Object.assign(state.lessons.find(l => l.id === editing), values);
+  else { id = uid(); state.lessons.unshift({ ...values, id, notes: '', questions: [], checks: [], created: Date.now() }) }
+  if (!await save()) return;
+  $('#lesson-dialog').close();
+  ui.filter = 'all';
+  $('#search').value = '';
+  await openLesson(id);
+  toast(editing ? '수업을 수정했어요.' : '새 수업을 만들었어요.');
+}
+
+async function submitCourseForm(e) {
+  e.preventDefault();
+  const name = $('#course-name').value.trim();
+  if (!name) return;
+  if (state.courses.includes(name)) { toast('이미 있는 과목이에요.'); return }
+  state.courses.push(name);
+  if (!await save()) return;
+  $('#course-dialog').close();
+  ui.filter = name;
+  renderList();
+}
+
+// ════════════════════════════════════════════
+//  수업 상세: 머리말과 탭을 그린 뒤 현재 탭만 그립니다
+// ════════════════════════════════════════════
+const TABS = { materials: renderMaterials, notes: renderNotes, questions: renderQuestions, review: renderReview };
+
+async function renderDetail() {
+  releaseUrls();
+  const l = currentLesson();
+  const section = $('#lesson-detail');
+  section.hidden = !l;
+  if (!l) return;
+
+  $('#detail-course').textContent = l.course + (l.demo ? ' / 체험용 예시' : ' / MY CLASS');
+  $('#detail-title').textContent = l.name;
+  $('#detail-date').textContent = l.date + (l.demo ? ' · 실제 강의자료가 없는 체험 수업' : '');
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
+  $('#file-count').textContent = await countFiles(l.id);
+
+  const panel = $('#panel');
+  panel.onclick = panel.onchange = null;
+  await TABS[ui.tab](l, panel);
+}
+
+// ── 자료 모아보기 ──
+async function renderMaterials(l, panel) {
+  const files = await listFiles(l.id);
+  const byId = new Map(files.map(f => [f.id, f]));
+  panel.innerHTML = html`
+    <div class="dropzone" tabindex="0" role="button" aria-label="수업자료 업로드">
+      <div class="upload-symbol">↥</div>
+      <b>이 수업의 자료를 여기에 모아 주세요</b>
+      <p>파일을 끌어 놓거나 클릭해서 선택하세요</p>
+      <p>PDF · PPT · 필기 이미지 · 녹음 · TXT · MD / 파일당 최대 100MB</p>
+    </div>
+    <p class="tip">현재 브라우저에 원본이 저장돼요. PPT·HEIC는 원본 내려받기를 지원하며, 요약·정리한 파일도 함께 보관할 수 있어요.</p>
+    <div>
+      ${files.length ? files.map(f => html`
+        <div class="file-row" data-file="${f.id}">
+          <span class="file-icon">${f.ext.toUpperCase().slice(0, 5)}</span>
+          <div class="file-info"><b>${f.name}</b><small>${formatSize(f.size)} · 원본 보관됨</small></div>
+          ${f.kind === 'audio' ? html`<audio controls preload="metadata" aria-label="${f.name} 재생"></audio>` : ''}
+          <button data-action="open">열기</button>
+          <button data-action="download">↓ 받기</button>
+          <button data-action="delete" aria-label="${f.name} 삭제">✕</button>
+        </div>`)
+      : html`<div class="empty-state">아직 담긴 자료가 없어요.<br>교수님 자료와 나의 필기를 함께 넣어 보세요.</div>`}
+    </div>`;
+
+  panel.querySelectorAll('[data-file] audio').forEach(a => { a.src = urlFor(byId.get(a.closest('[data-file]').dataset.file).blob) });
+
+  const zone = panel.querySelector('.dropzone');
+  const pick = () => $('#file-input').click();
+  zone.onclick = pick;
+  zone.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick() } };
+  zone.ondragover = e => { e.preventDefault(); zone.classList.add('dragover') };
+  zone.ondragleave = () => zone.classList.remove('dragover');
+  zone.ondrop = e => { e.preventDefault(); zone.classList.remove('dragover'); addFiles([...e.dataTransfer.files]) };
+
+  panel.onclick = async e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const f = byId.get(btn.closest('[data-file]').dataset.file);
+    if (btn.dataset.action === 'open') return previewFile(f);
+    if (btn.dataset.action === 'download') return download(f.blob, f.name);
+    if (!confirm(`이 브라우저에서 “${f.name}” 파일을 삭제할까요?`)) return;
+    await write('files', s => s.delete(f.id));
+    await renderDetail();
+    updateCard(l);
+    toast('파일을 삭제했어요.');
+  };
+}
+
+async function addFiles(incoming) {
+  const lessonId = ui.selected;
+  if (!currentLesson()) return;
+  let saved = 0;
+  for (const file of incoming) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    const kind = FILE_KINDS[ext];
+    if (!kind) { toast(file.name + ': 지원하는 파일 형식이 아니에요.'); continue }
+    if (file.size > MAX_FILE_SIZE) { info('파일 크기 확인', html`<p>${file.name}은 100MB를 넘어요. 녹음을 나누거나 파일 크기를 줄여 주세요.</p>`); continue }
+    try {
+      await write('files', s => s.put({ id: uid(), lessonId, name: file.name, size: file.size, ext, kind, blob: file, created: Date.now() }));
+      saved++;
+    } catch {
+      info('파일 저장 실패', '<p>브라우저 저장 공간이 부족하거나 저장이 허용되지 않았어요. 이 파일은 보관되지 않았어요.</p>');
+      break;
+    }
+  }
+  $('#file-input').value = '';
+  // 저장하는 사이 다른 수업으로 옮겼을 수 있으니 원래 수업 기준으로 갱신합니다.
+  if (ui.selected === lessonId) await renderDetail();
+  const target = state.lessons.find(l => l.id === lessonId);
+  if (target) await updateCard(target);
+  if (saved) toast(saved + '개 파일을 이 브라우저에 보관했어요.');
+}
+
+async function previewFile(f) {
+  const body = $('#preview-body');
+  $('#preview-title').textContent = f.name;
+  body.replaceChildren();
+  const url = urlFor(f.blob);
+  let el;
+  if (f.kind === 'pdf') {
+    el = Object.assign(document.createElement('iframe'), { src: url, title: f.name });
+  } else if (f.kind === 'image' && f.ext !== 'heic') {
+    el = Object.assign(document.createElement('img'), { src: url, alt: f.name });
+  } else if (f.kind === 'audio' || f.kind === 'video') {
+    el = Object.assign(document.createElement(f.ext === 'webm' || f.kind === 'video' ? 'video' : 'audio'), { controls: true, src: url });
+    el.onerror = () => toast('이 브라우저에서 재생할 수 없어요. 원본을 내려받아 재생해 주세요.');
+  } else if (f.kind === 'text') {
+    el = Object.assign(document.createElement('pre'), { textContent: await f.blob.text() });
+  } else {
+    el = Object.assign(document.createElement('div'), { className: 'empty-state', textContent: '이 형식은 브라우저 미리보기를 지원하지 않아요. 원본을 내려받아 확인해 주세요.' });
+  }
+  const button = Object.assign(document.createElement('button'), { className: 'secondary', textContent: '원본 내려받기 ↓' });
+  button.onclick = () => download(f.blob, f.name);
+  body.append(el, button);
+  $('#preview-dialog').showModal();
+}
+
+// ── 정리 노트 (입력하면 잠시 뒤 자동 저장) ──
+let noteTimer = null;
+
+function setSaveStatus(text) { const s = $('.save-status'); if (s) s.textContent = text }
+const savedText = ok => ok ? '브라우저에 저장됨' : '저장 실패 · 노트를 내려받아 주세요';
+
+// 대기 중인 자동 저장을 바로 실행합니다. 탭을 옮기거나 수업을 닫기 전에 부릅니다.
+async function flushNote() {
+  if (!noteTimer) return;
+  clearTimeout(noteTimer);
+  noteTimer = null;
+  setSaveStatus(savedText(await save()));
+}
+
+function renderNotes(l, panel) {
+  panel.innerHTML = html`
+    <div class="note-layout">
+      <div>
+        <div class="field-label"><b>나의 정리 노트</b><span class="save-status">브라우저에 저장됨</span></div>
+        <textarea id="note-editor" aria-label="정리 노트" placeholder="Claude에서 받은 요약·정리를 여기에 붙여 넣으세요. 나의 필기와 자료 근거도 함께 적을 수 있어요.">${l.notes}</textarea>
+        <div class="note-tools">
+          <button class="primary" id="save-note">노트 저장</button>
+          <button class="secondary" id="insert-template">정리 틀 넣기</button>
+          <button class="secondary" id="export-note">노트 내려받기 ↓</button>
+        </div>
+      </div>
+      <aside class="side-note">
+        <h3>근거가 있는 공부</h3>
+        <p>① 자료에 있는 내용<br>② 나의 해석<br>③ 추가 확인할 내용을 구분해 보세요.</p>
+        <p>근거를 남길 때는<br>「자료명 · 12쪽」 또는<br>「녹음명 · 18:20」처럼 적어 주세요.</p>
+        <hr>
+        <p><b>받은 요약을 나의 노트로</b><br>Claude에서 받은 답변을 왼쪽에 붙여 넣으세요. 입력하면 자동 저장되며, 노트 저장 버튼으로도 저장할 수 있어요. 수식·단위·자료 근거는 원본과 확인해 주세요.</p>
+      </aside>
+    </div>`;
+
+  const editor = $('#note-editor');
+  editor.oninput = () => {
+    l.notes = editor.value;
+    setSaveStatus('저장 중…');
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(flushNote, NOTE_SAVE_DELAY);
+  };
+  $('#save-note').onclick = async () => {
+    clearTimeout(noteTimer);
+    noteTimer = null;
+    const ok = await save();
+    setSaveStatus(savedText(ok));
+    if (ok) toast('정리 노트를 저장했어요.');
+  };
+  $('#insert-template').onclick = async () => {
+    l.notes += (l.notes ? '\n\n' : '') + NOTE_TEMPLATE;
+    editor.value = l.notes;
+    setSaveStatus(savedText(await save()));
+  };
+  $('#export-note').onclick = () => download(lessonMarkdown(l), l.name + '.md');
+}
+
+// ── 질문 노트 ──
+function renderQuestions(l, panel) {
+  panel.innerHTML = html`
+    <div class="note-layout">
+      <div>
+        <label class="field-label" for="question-text"><b>어떤 부분이 헷갈렸나요?</b></label>
+        <textarea class="small" id="question-text" maxlength="4000" placeholder="예: 12쪽에서 반력의 방향을 위쪽으로 가정하는 이유가 궁금해요."></textarea>
+        <input id="question-ref" maxlength="200" placeholder="근거 메모: 자료명 · 페이지 또는 녹음 시간" aria-label="질문 근거 메모">
+        <div class="note-tools"><button class="primary" id="save-question">질문 저장하기</button></div>
+        <div id="question-list"></div>
+      </div>
+      <aside class="side-note">
+        <h3>질문을 잃어버리지 않도록</h3>
+        <p>모르는 부분과 관련 자료 위치를 함께 기록해 두세요.</p>
+        <p><b>질문하고, 이해한 내용을 남겨요.</b><br>저장한 질문을 Claude에게 직접 물어보세요. 받은 답변은 정리 노트에 붙여 넣어 보관하면 돼요.</p>
+      </aside>
+    </div>`;
+
+  const list = $('#question-list');
+  const draw = () => {
+    list.innerHTML = l.questions.length
+      ? html`${l.questions.map(q => html`
+          <div class="question-item">
+            <button data-remove="${q.id}">삭제</button>
+            <small>질문 저장됨 · 답변 대기</small>
+            <p>${q.text}</p>
+            <small>${q.ref || '근거 위치 미기록'}</small>
+          </div>`)}`
+      : '<div class="empty-state">질문 하나가 이해의 시작이에요.</div>';
+  };
+  draw();
+
+  list.onclick = async e => {
+    const btn = e.target.closest('[data-remove]');
+    if (!btn) return;
+    l.questions = l.questions.filter(q => q.id !== btn.dataset.remove);
+    await save();
+    draw();
+    updateCard(l);
+  };
+  $('#save-question').onclick = async () => {
+    const text = $('#question-text').value.trim();
+    if (!text) { toast('질문 내용을 적어 주세요.'); return }
+    l.questions.push({ id: uid(), text, ref: $('#question-ref').value.trim(), created: Date.now() });
+    if (!await save()) return;
+    $('#question-text').value = '';
+    $('#question-ref').value = '';
+    draw();
+    updateCard(l);
+    toast('질문을 저장했어요.');
+  };
+}
+
+// ── 복습 체크 ──
+function renderReview(l, panel) {
+  panel.innerHTML = html`
+    <div class="review-top"><b>이 수업, 얼마나 이해했나요?</b><span id="review-count"></span></div>
+    <div class="progress-track"><div class="progress-fill"></div></div>
+    ${CHECKS.map((text, i) => html`
+      <label class="check-row"><input type="checkbox" data-check="${i}" ${l.checks.includes(i) ? 'checked' : ''}>${text}</label>`)}
+    <p class="tip">체크는 나의 자기평가예요. AI가 학습 내용의 정확성을 검증했다는 의미는 아니에요.</p>
+    <button class="danger" id="delete-lesson">이 수업과 저장된 파일 삭제</button>`;
+
+  const drawProgress = () => {
+    $('#review-count').textContent = `${l.checks.length} / ${CHECKS.length} 완료`;
+    panel.querySelector('.progress-fill').style.width = (l.checks.length / CHECKS.length * 100) + '%';
+  };
+  drawProgress();
+
+  panel.onchange = async e => {
+    const box = e.target.closest('[data-check]');
+    if (!box) return;
+    const i = Number(box.dataset.check);
+    l.checks = box.checked ? [...new Set([...l.checks, i])] : l.checks.filter(x => x !== i);
+    drawProgress();
+    updateCard(l);
+    await save();
+  };
+  $('#delete-lesson').onclick = async () => {
+    if (!confirm(`“${l.name}” 수업과 이 브라우저에 저장된 자료·노트·질문을 모두 삭제할까요?`)) return;
+    await deleteLessonFiles(l.id);
+    state.lessons = state.lessons.filter(x => x.id !== l.id);
+    ui.selected = null;
+    await save();
+    await renderDetail();
+    await renderList();
+    toast('수업을 삭제했어요.');
+  };
+}
+
+// ════════════════════════════════════════════
+//  내보내기
+// ════════════════════════════════════════════
+function lessonMarkdown(l) {
+  return [
+    `# ${l.name}`, '',
+    `과목: ${l.course}`,
+    `수업일: ${l.date}` + (l.demo ? '\n체험용 예시' : ''), '',
+    l.notes, '',
+    '## 질문 노트',
+    ...l.questions.map(q => `- ${q.text}` + (q.ref ? ` (근거 메모: ${q.ref})` : '')), '',
+    '## 복습 체크',
+    ...CHECKS.map((t, i) => `- [${l.checks.includes(i) ? 'x' : ' '}] ${t}`),
+  ].join('\n');
+}
+
+function exportAll() {
+  if (!state.lessons.length) { toast('내보낼 노트가 없어요.'); return }
+  download(state.lessons.map(lessonMarkdown).join('\n\n---\n\n'), `공학노트_전체노트_${today()}.md`);
+  toast('노트·질문·체크를 내보냈어요. 원본 파일은 포함되지 않아요.');
+}
+
+// ════════════════════════════════════════════
+//  시작
+// ════════════════════════════════════════════
+function bindEvents() {
+  $('[data-view="all"]').onclick = () => { ui.filter = 'all'; renderList() };
+  $('#courses').onclick = e => { const b = e.target.closest('[data-course]'); if (b) { ui.filter = b.dataset.course; renderList() } };
+  $('#search').oninput = () => { clearTimeout(renderList.timer); renderList.timer = setTimeout(renderList, SEARCH_DELAY) };
+  $('#lesson-grid').onclick = e => {
+    const b = e.target.closest('[data-lesson],[data-add-lesson]');
+    if (!b) return;
+    if (b.dataset.lesson) openLesson(b.dataset.lesson); else showLessonForm();
+  };
+
+  $('#new-lesson').onclick = () => showLessonForm();
+  $('#edit-lesson').onclick = () => showLessonForm(ui.selected);
+  $('#close-detail').onclick = closeLesson;
+  $('#lesson-form').onsubmit = submitLessonForm;
+  $('#add-course').onclick = () => { $('#course-form').reset(); $('#course-dialog').showModal(); $('#course-name').focus() };
+  $('#course-form').onsubmit = submitCourseForm;
+  document.querySelectorAll('[data-tab]').forEach(b => { b.onclick = async () => { await flushNote(); ui.tab = b.dataset.tab; renderDetail() } });
+
+  const fileInput = $('#file-input');
+  fileInput.accept = Object.keys(FILE_KINDS).map(ext => '.' + ext).join(',');
+  fileInput.onchange = () => addFiles([...fileInput.files]);
+
+  $('#export-all').onclick = exportAll;
+  $('#guide').onclick = () => info('공학노트 사용 안내', $('#guide-content').innerHTML);
+  document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close() });
+  $('#preview-dialog').addEventListener('close', () => $('#preview-body').querySelectorAll('audio,video').forEach(m => m.pause()));
+  window.addEventListener('pagehide', () => { if (state) persist(); releaseUrls() });
+}
+
+async function init() {
+  try {
+    db = await openDb();
+    state = await loadState();
+    if (!state) { state = initialState(); await persist() }
+  } catch {
+    info('저장 공간을 사용할 수 없어요', '<p>브라우저가 로컬 저장을 허용하지 않고 있어요. 일반 브라우저에서 다시 열고 사이트 저장 설정을 확인해 주세요. 현재 파일과 노트는 저장할 수 없어요.</p>');
+    document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close() });
+    return;
+  }
+  bindEvents();
+  await renderList();
+}
+
+init();
+
+// 오프라인·홈 화면 앱용. 내 컴퓨터 서버(http)에서는 등록하지 않습니다.
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
