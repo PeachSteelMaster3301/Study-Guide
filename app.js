@@ -588,6 +588,8 @@ async function init() {
     db = await openDb();
     state = await loadState();
     if (!state) { state = initialState(); await persist() }
+    // 휴대폰 브라우저가 저장 공간이 부족할 때 자료를 자동으로 지우지 않도록 요청합니다.
+    navigator.storage?.persist?.();
   } catch {
     info('저장 공간을 사용할 수 없어요', '<p>브라우저가 로컬 저장을 허용하지 않고 있어요. 일반 브라우저에서 다시 열고 사이트 저장 설정을 확인해 주세요. 현재 파일과 노트는 저장할 수 없어요.</p>');
     document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close() });
