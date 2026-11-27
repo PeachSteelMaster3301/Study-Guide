@@ -88,6 +88,7 @@ main { max-width: 1400px; margin: auto; padding: 38px 46px 0; }
 .topbar { height: 76px; border-bottom: 1px solid var(--line); padding: 0 46px; display: flex; justify-content: space-between; align-items: center; color: #8b948d; font-size: 11px; }
 .topbar b { font-weight: 500; color: var(--ink); }
 .slash { margin: 0 12px; color: #bec6bb; }
+.topbar-actions { display: flex; gap: 18px; }
 
 /* ── 첫 화면 (도면 그림) ── */
 .hero { min-height: 302px; display: grid; grid-template-columns: 1.2fr 1fr; gap: 25px; }
@@ -247,6 +248,9 @@ dialog label input, dialog label select { display: block; width: 100%; margin-to
   .sidebar-bottom .text-btn { float: right; padding: 0; }
   .storage-dot { display: inline-block; font-size: 10px; }
   .topbar { height: 54px; padding: 0 20px; }
+  .topbar > span:first-child { display: none; }
+  .topbar-actions { width: 100%; justify-content: space-between; gap: 10px; }
+  .topbar-actions .text-btn { font-size: 11px; }
   main { padding: 25px 20px 0; }
   .hero { grid-template-columns: 1.25fr .75fr; gap: 8px; min-height: 270px; }
   h1 { font-size: 29px; letter-spacing: -1.6px; }

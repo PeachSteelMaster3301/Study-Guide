@@ -552,6 +552,90 @@ function exportAll() {
 }
 
 // ════════════════════════════════════════════
+//  백업·복원 (기기 사이에 옮기기)
+//   파일 구조: "GHNOTE1\n"(8바이트) + 머리말 길이(4바이트) + 머리말 JSON + 첨부 파일 원본을 차례로 이어 붙임
+//   원본을 Blob 그대로 이어 붙여서 큰 녹음 파일도 메모리에 한꺼번에 올리지 않아요.
+// ════════════════════════════════════════════
+const BACKUP_MAGIC = 'GHNOTE1\n';
+
+async function exportBackup() {
+  await flushNote();
+  const files = await result(db.transaction('files').objectStore('files').getAll());
+  let offset = 0;
+  const entries = files.map(({ blob, ...meta }) => {
+    const entry = { ...meta, offset, length: blob.size, type: blob.type };
+    offset += blob.size;
+    return entry;
+  });
+  const head = new TextEncoder().encode(JSON.stringify({ version: 1, exported: Date.now(), state, files: entries }));
+  const headLength = new Uint8Array(4);
+  new DataView(headLength.buffer).setUint32(0, head.length);
+  download(new Blob([BACKUP_MAGIC, headLength, head, ...files.map(f => f.blob)], { type: 'application/octet-stream' }), `공학노트_백업_${today()}.ghnote`);
+  toast(`수업 ${state.lessons.length}개와 파일 ${files.length}개를 백업 파일로 내려받았어요.`);
+}
+
+const isLesson = l => l && ['id', 'name', 'course', 'date', 'notes'].every(k => typeof l[k] === 'string') && Array.isArray(l.questions) && Array.isArray(l.checks);
+const isFileEntry = (f, dataEnd) => f && ['id', 'lessonId', 'name', 'ext', 'kind'].every(k => typeof f[k] === 'string')
+  && Number.isInteger(f.offset) && Number.isInteger(f.length) && f.offset >= 0 && f.length >= 0 && f.offset + f.length <= dataEnd;
+
+// 백업 파일을 읽고 형식을 검사합니다. 잘못된 파일이면 null.
+async function readBackup(file) {
+  try {
+    if (await file.slice(0, 8).text() !== BACKUP_MAGIC) return null;
+    const headLength = new DataView(await file.slice(8, 12).arrayBuffer()).getUint32(0);
+    const dataStart = 12 + headLength;
+    const backup = JSON.parse(await file.slice(12, dataStart).text());
+    const s = backup?.state;
+    const valid = Array.isArray(s?.courses) && s.courses.every(c => typeof c === 'string')
+      && Array.isArray(s.lessons) && s.lessons.every(isLesson)
+      && Array.isArray(backup.files) && backup.files.every(f => isFileEntry(f, file.size - dataStart));
+    return valid ? { ...backup, dataStart } : null;
+  } catch { return null }
+}
+
+// 합치기 방식: 새 수업·파일은 추가하고, 이 기기에 있는 것은 지우지 않습니다.
+// 양쪽에 다 있는데 내용이 다른 수업만 덮어쓸지 물어봅니다.
+async function importBackup(file) {
+  const backup = await readBackup(file);
+  if (!backup) { info('복원할 수 없어요', '<p>공학노트 백업 파일(.ghnote)이 아니거나 파일이 손상됐어요.</p>'); return }
+  await flushNote();
+
+  const mine = new Map(state.lessons.map(l => [l.id, l]));
+  const added = backup.state.lessons.filter(l => !mine.has(l.id));
+  const changed = backup.state.lessons.filter(l => mine.has(l.id) && JSON.stringify(mine.get(l.id)) !== JSON.stringify(l));
+  const overwrite = changed.length > 0 && confirm(
+    `이 기기에도 있는 수업 ${changed.length}개가 백업과 내용이 달라요.\n\n`
+    + changed.map(l => '· ' + l.name).join('\n')
+    + '\n\n확인: 백업 내용으로 덮어써요.\n취소: 이 기기의 내용을 그대로 둬요.');
+
+  // 파일을 먼저 넣고 마지막에 수업 목록을 저장합니다. 중간에 실패해도 기존 수업은 그대로예요.
+  let restoredFiles = 0;
+  for (const { offset, length, type, ...meta } of backup.files) {
+    if (await result(db.transaction('files').objectStore('files').count(meta.id))) continue;
+    const start = backup.dataStart + offset;
+    // 원본 파일 조각 대신 복사본을 저장해야 일부 브라우저(사파리)에서도 안전하게 남아요.
+    const blob = new Blob([await file.slice(start, start + length).arrayBuffer()], { type: type || '' });
+    try {
+      await write('files', s => s.put({ ...meta, size: length, blob }));
+      restoredFiles++;
+    } catch {
+      info('복원이 중단됐어요', html`<p>저장 공간이 부족해서 ${meta.name}부터 복원하지 못했어요. 기존 수업은 그대로예요. 공간을 확보한 뒤 같은 백업 파일로 다시 복원하면 이어서 들어가요.</p>`);
+      break;
+    }
+  }
+
+  const fromBackup = new Map(backup.state.lessons.map(l => [l.id, l]));
+  state.lessons = [...added, ...state.lessons.map(l => overwrite && changed.includes(fromBackup.get(l.id)) ? fromBackup.get(l.id) : l)];
+  state.courses = [...new Set([...state.courses, ...backup.state.courses, ...backup.state.lessons.map(l => l.course)])];
+  if (!await save()) return;
+  await renderList();
+  await renderDetail();
+  toast(added.length || overwrite || restoredFiles
+    ? `수업 ${added.length}개 추가${overwrite ? `, ${changed.length}개 덮어씀` : ''} · 파일 ${restoredFiles}개 복원했어요.`
+    : '백업의 내용이 이미 모두 이 기기에 있어요.');
+}
+
+// ════════════════════════════════════════════
 //  시작
 // ════════════════════════════════════════════
 function bindEvents() {
@@ -577,6 +661,14 @@ function bindEvents() {
   fileInput.onchange = () => addFiles([...fileInput.files]);
 
   $('#export-all').onclick = exportAll;
+  $('#backup').onclick = exportBackup;
+  const restoreInput = $('#restore-input');
+  $('#restore').onclick = () => restoreInput.click();
+  restoreInput.onchange = async () => {
+    const file = restoreInput.files[0];
+    restoreInput.value = '';
+    if (file) await importBackup(file);
+  };
   $('#guide').onclick = () => info('공학노트 사용 안내', $('#guide-content').innerHTML);
   document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close() });
   $('#preview-dialog').addEventListener('close', () => $('#preview-body').querySelectorAll('audio,video').forEach(m => m.pause()));
