@@ -565,6 +565,27 @@ const RECORD_BITRATE = 64000;   // 말소리용. 90분에 약 43MB
 const RECORD_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'];  // 크롬·파이어폭스는 webm, 사파리는 mp4
 let recording = null;
 
+// 통화용 음성 처리는 멀리서 들리는 교수님 목소리를 잡음으로 보고 깎아 내서 끕니다. (사파리는 일부를 무시할 수 있어요)
+const LECTURE_MIC = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+
+// 작은 소리는 키우고(×4, 약 +12dB) 큰 소리는 눌러서(압축) 찢어지지 않게 합니다. 강의실 뒤쪽에서도 또렷하게 들리도록.
+function boostForLecture(ctx, stream) {
+  const source = ctx.createMediaStreamSource(stream);
+  const gain = ctx.createGain();
+  gain.gain.value = 4;
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.value = -20;
+  compressor.knee.value = 10;
+  compressor.ratio.value = 12;
+  compressor.attack.value = 0.003;
+  compressor.release.value = 0.25;
+  const out = ctx.createMediaStreamDestination();
+  out.channelCount = 1;
+  source.connect(gain).connect(compressor).connect(out);
+  ctx.resume();
+  return out.stream;
+}
+
 const chunkStore = mode => db.transaction('chunks', mode).objectStore('chunks');
 
 function formatDuration(ms) {
@@ -613,14 +634,20 @@ async function startRecording() {
     info('녹음할 수 없어요', '<p>이 브라우저는 녹음을 지원하지 않아요. 최신 Chrome이나 Safari에서 열어 주세요.</p>');
     return;
   }
+  // 사파리는 버튼을 누른 순간에 만든 AudioContext만 소리를 내보내서, 마이크 권한을 묻기 전에 만들어 둡니다.
+  const ctx = window.AudioContext ? new AudioContext() : null;
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: LECTURE_MIC }) }
   catch {
+    ctx?.close();
     info('마이크를 쓸 수 없어요', '<p>마이크 권한이 꺼져 있어요. 브라우저 주소창 옆의 사이트 설정에서 마이크를 허용한 뒤 다시 눌러 주세요.</p>');
     return;
   }
+  const recordStream = ctx ? boostForLecture(ctx, stream) : stream;
+  // 마이크가 끊기면(이어폰 분리, 전화 수신 등) 증폭된 쪽은 계속 살아 있으므로 직접 멈춥니다.
+  stream.getAudioTracks().forEach(t => { t.onended = () => stopRecording() });
   const preferred = RECORD_TYPES.find(t => MediaRecorder.isTypeSupported(t));
-  const recorder = new MediaRecorder(stream, { ...(preferred && { mimeType: preferred }), audioBitsPerSecond: RECORD_BITRATE });
+  const recorder = new MediaRecorder(recordStream, { ...(preferred && { mimeType: preferred }), audioBitsPerSecond: RECORD_BITRATE });
   const mime = recorder.mimeType || preferred || 'audio/webm';
   const rec = {
     recorder, stream, lessonId: ui.selected, recId: uid(), started: Date.now(),
@@ -640,6 +667,7 @@ async function startRecording() {
   // 중지 버튼뿐 아니라 마이크가 끊겨도(이어폰 분리, 전화 수신 등) 여기로 와요.
   recorder.onstop = async () => {
     stream.getTracks().forEach(t => t.stop());
+    ctx?.close();
     clearInterval(rec.timer);
     rec.wakeLock?.release().catch(() => {});
     await rec.writing;
