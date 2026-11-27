@@ -148,7 +148,8 @@ main { max-width: 1400px; margin: auto; padding: 38px 46px 0; }
 .detail { margin-top: 28px; border: 1px solid var(--line); background: white; border-radius: 12px; overflow: hidden; scroll-margin-top: 20px; }
 .detail-top { display: flex; justify-content: space-between; align-items: center; padding: 26px 28px; }
 .detail-top h2 { margin: 9px 0 6px; }
-.detail-actions { display: flex; gap: 13px; align-items: center; }
+.detail-actions { display: flex; gap: 13px; align-items: center; flex: none; }
+.detail-actions button { white-space: nowrap; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 28px; gap: 28px; overflow: auto; }
 .tabs button { padding: 16px 0; font-size: 12px; white-space: nowrap; color: #8b9586; border-bottom: 2px solid transparent; }
 .tabs [aria-selected="true"] { color: var(--green); border-color: var(--green); font-weight: 700; }
@@ -210,6 +211,23 @@ dialog label input, dialog label select { display: block; width: 100%; margin-to
 #preview-body audio, #preview-body video { width: 100%; }
 #preview-body pre { white-space: pre-wrap; max-height: 65vh; overflow: auto; font-size: 13px; }
 #preview-body > button { margin-top: 15px; }
+.record-btn { color: #b04a3a; }
+.record-btn:disabled { opacity: 1; cursor: default; background: #fbeeea; border-color: #f0cfc6; }
+.record-bar {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 900;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px);
+  background: #2c2422; color: white; border-radius: 999px; padding: 9px 10px 9px 18px;
+  font-size: 12px; box-shadow: 0 8px 30px #1d382440;
+}
+.rec-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-label b { font-weight: 600; }
+.rec-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #e5533d; animation: rec-blink 1.2s infinite; }
+#record-time { flex: none; font-variant-numeric: tabular-nums; }
+.record-bar button { flex: none; background: white; color: #2c2422; border-radius: 999px; padding: 8px 13px; font-size: 11px; font-weight: 700; }
+@keyframes rec-blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+body.recording main { padding-bottom: 70px; }
+body.recording #toast { bottom: 84px; }
 #toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); background: #244e3e; color: white; border-radius: 8px; padding: 13px 22px; font-size: 12px; box-shadow: 0 4px 24px #1d382430; z-index: 1000; display: none; max-width: 90vw; }
 
 /* ── 화면 크기별 ── */
@@ -268,7 +286,7 @@ dialog label input, dialog label select { display: block; width: 100%; margin-to
   .lesson-card { padding: 15px; }
   .lesson-card h3 { font-size: 13px; }
   .card-bottom, .badge { font-size: 9px; }
-  .detail-top { padding: 20px; align-items: flex-start; }
+  .detail-top { padding: 20px; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
   .detail-top h2 { font-size: 18px; }
   .detail-actions { gap: 3px; }
   .detail-actions .secondary { font-size: 10px; padding: 8px; }

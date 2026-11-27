@@ -4,7 +4,7 @@
 //  설정
 // ════════════════════════════════════════════
 const DB_NAME = 'gonghak-note-v1';
-const DB_VERSION = 2;            // 스키마를 바꾸면 올리고 openDb()의 업그레이드에서 기존 데이터를 보존할 것
+const DB_VERSION = 3;           // 스키마를 바꾸면 올리고 openDb()의 업그레이드에서 기존 데이터를 보존할 것
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 const NOTE_SAVE_DELAY = 250;
 const SEARCH_DELAY = 120;
@@ -84,6 +84,7 @@ function releaseUrls() { objectUrls.forEach(URL.revokeObjectURL); objectUrls = [
 //  저장소 (IndexedDB)
 //   meta  : 'state' → { courses, lessons }
 //   files : { id, lessonId, name, size, ext, kind, blob, created }  (lessonId 인덱스)
+//   chunks: { key(자동), recId, lessonId, mime, ext, started, blob }  (recId 인덱스, 녹음 중 임시 조각)
 // ════════════════════════════════════════════
 let db;
 
@@ -95,6 +96,8 @@ function openDb() {
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       const files = d.objectStoreNames.contains('files') ? req.transaction.objectStore('files') : d.createObjectStore('files', { keyPath: 'id' });
       if (!files.indexNames.contains('lessonId')) files.createIndex('lessonId', 'lessonId');
+      // v3: 녹음 중인 조각을 잠시 보관하는 곳. 녹음을 멈추면 하나의 파일로 합쳐서 files로 옮겨요.
+      if (!d.objectStoreNames.contains('chunks')) d.createObjectStore('chunks', { keyPath: 'key', autoIncrement: true }).createIndex('recId', 'recId');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -276,6 +279,7 @@ async function renderDetail() {
   $('#detail-course').textContent = l.course + (l.demo ? ' / 체험용 예시' : ' / MY CLASS');
   $('#detail-title').textContent = l.name;
   $('#detail-date').textContent = l.date + (l.demo ? ' · 실제 강의자료가 없는 체험 수업' : '');
+  updateRecordingUI();
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
   $('#file-count').textContent = await countFiles(l.id);
 
@@ -518,6 +522,7 @@ function renderReview(l, panel) {
     await save();
   };
   $('#delete-lesson').onclick = async () => {
+    if (recording?.lessonId === l.id) { toast('이 수업을 녹음하는 중이에요. 녹음을 먼저 멈춰 주세요.'); return }
     if (!confirm(`“${l.name}” 수업과 이 브라우저에 저장된 자료·노트·질문을 모두 삭제할까요?`)) return;
     await deleteLessonFiles(l.id);
     state.lessons = state.lessons.filter(x => x.id !== l.id);
@@ -549,6 +554,137 @@ function exportAll() {
   if (!state.lessons.length) { toast('내보낼 노트가 없어요.'); return }
   download(state.lessons.map(lessonMarkdown).join('\n\n---\n\n'), `공학노트_전체노트_${today()}.md`);
   toast('노트·질문·체크를 내보냈어요. 원본 파일은 포함되지 않아요.');
+}
+
+// ════════════════════════════════════════════
+//  녹음
+//   5초마다 조각을 저장해서, 녹음 중 앱이 닫히거나 휴대폰이 꺼져도 그때까지의 녹음은 다음에 열 때 복구돼요.
+// ════════════════════════════════════════════
+const CHUNK_MS = 5000;
+const RECORD_BITRATE = 64000;   // 말소리용. 90분에 약 43MB
+const RECORD_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'];  // 크롬·파이어폭스는 webm, 사파리는 mp4
+let recording = null;
+
+const chunkStore = mode => db.transaction('chunks', mode).objectStore('chunks');
+
+function formatDuration(ms) {
+  const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  const two = n => String(n).padStart(2, '0');
+  return (h ? h + ':' : '') + two(m) + ':' + two(s);
+}
+
+function recordingName(started, ext, recovered) {
+  const stamp = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(started);
+  return `녹음${recovered ? '(복구됨)' : ''} ${stamp.replace(':', '시 ')}분.${ext}`;
+}
+
+// 한 녹음의 조각들을 하나의 파일로 합쳐 자료에 넣고 조각을 지웁니다. 한 트랜잭션이라 실패하면 조각이 그대로 남아 다음에 다시 시도돼요.
+async function finalizeRecording(recId, recovered) {
+  const chunks = await result(chunkStore('readonly').index('recId').getAll(recId));
+  if (!chunks.length) return null;
+  const { lessonId, mime, ext, started } = chunks[0];
+  const blob = new Blob(chunks.map(c => c.blob), { type: mime });
+  const record = { id: uid(), lessonId, name: recordingName(started, ext, recovered), size: blob.size, ext, kind: 'audio', blob, created: Date.now() };
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['files', 'chunks'], 'readwrite');
+    tx.objectStore('files').put(record);
+    chunks.forEach(c => tx.objectStore('chunks').delete(c.key));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  return record;
+}
+
+// 지난번에 멈추지 못한 녹음(앱 종료·화면 꺼짐 등)을 파일로 복구합니다.
+// shortcut: 그사이 수업이 지워졌다면 복구된 녹음은 화면에 보이지 않음, 필요해지면 다른 수업에 붙이도록 바꿀 것.
+async function recoverRecordings() {
+  const chunks = await result(chunkStore('readonly').getAll());
+  let recovered = 0;
+  for (const recId of new Set(chunks.map(c => c.recId))) {
+    try { if (await finalizeRecording(recId, true)) recovered++ } catch { /* 조각은 남겨 두고 다음에 다시 시도 */ }
+  }
+  if (recovered) toast(`앱이 닫히기 전까지 녹음된 ${recovered}개를 복구해서 수업 자료에 넣었어요.`);
+}
+
+async function startRecording() {
+  if (recording || !currentLesson()) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    info('녹음할 수 없어요', '<p>이 브라우저는 녹음을 지원하지 않아요. 최신 Chrome이나 Safari에서 열어 주세요.</p>');
+    return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) }
+  catch {
+    info('마이크를 쓸 수 없어요', '<p>마이크 권한이 꺼져 있어요. 브라우저 주소창 옆의 사이트 설정에서 마이크를 허용한 뒤 다시 눌러 주세요.</p>');
+    return;
+  }
+  const preferred = RECORD_TYPES.find(t => MediaRecorder.isTypeSupported(t));
+  const recorder = new MediaRecorder(stream, { ...(preferred && { mimeType: preferred }), audioBitsPerSecond: RECORD_BITRATE });
+  const mime = recorder.mimeType || preferred || 'audio/webm';
+  const rec = {
+    recorder, stream, lessonId: ui.selected, recId: uid(), started: Date.now(),
+    mime, ext: mime.includes('mp4') ? 'm4a' : 'webm', writing: Promise.resolve(), warned: false,
+  };
+
+  recorder.ondataavailable = e => {
+    if (!e.data.size) return;
+    const chunk = { recId: rec.recId, lessonId: rec.lessonId, mime: rec.mime, ext: rec.ext, started: rec.started, blob: e.data };
+    // 순서대로 저장되도록 이어 붙입니다.
+    rec.writing = rec.writing.then(() => write('chunks', s => s.add(chunk))).catch(() => {
+      if (rec.warned) return;
+      rec.warned = true;
+      info('저장 공간이 부족해요', '<p>녹음을 이어서 저장하지 못하고 있어요. 지금 멈추면 여기까지는 저장돼요.</p>');
+    });
+  };
+  // 중지 버튼뿐 아니라 마이크가 끊겨도(이어폰 분리, 전화 수신 등) 여기로 와요.
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    clearInterval(rec.timer);
+    rec.wakeLock?.release().catch(() => {});
+    await rec.writing;
+    recording = null;
+    updateRecordingUI();
+    try {
+      const file = await finalizeRecording(rec.recId, false);
+      if (!file) { toast('녹음된 내용이 없어서 저장하지 않았어요.'); return }
+      toast(`녹음(${formatDuration(Date.now() - rec.started)})을 수업 자료에 저장했어요.`);
+    } catch {
+      info('녹음을 파일로 합치지 못했어요', '<p>녹음 조각은 그대로 남아 있어요. 앱을 다시 열면 자동으로 복구해요.</p>');
+      return;
+    }
+    const l = state.lessons.find(x => x.id === rec.lessonId);
+    if (l) updateCard(l);
+    if (ui.selected !== rec.lessonId) return;
+    // 노트를 쓰는 중이면 화면을 다시 그리지 않고 자료 개수만 바꿔요.
+    if (ui.tab === 'materials') renderDetail(); else $('#file-count').textContent = await countFiles(rec.lessonId);
+  };
+
+  recording = rec;
+  recorder.start(CHUNK_MS);
+  rec.timer = setInterval(() => { $('#record-time').textContent = formatDuration(Date.now() - rec.started) }, 1000);
+  $('#record-time').textContent = '00:00';
+  keepScreenOn();
+  updateRecordingUI();
+  toast('녹음을 시작했어요. 정리 노트를 쓰면서 녹음할 수 있어요.');
+}
+
+function stopRecording() {
+  if (recording?.recorder.state !== 'inactive') recording?.recorder.stop();
+}
+
+// 휴대폰 화면이 꺼지면 녹음이 멈출 수 있어서, 녹음하는 동안 화면이 켜져 있도록 요청합니다.
+async function keepScreenOn() {
+  try { if (recording && navigator.wakeLock) recording.wakeLock = await navigator.wakeLock.request('screen') } catch { /* 지원하지 않는 브라우저 */ }
+}
+
+function updateRecordingUI() {
+  const btn = $('#record-btn');
+  document.body.classList.toggle('recording', !!recording);
+  $('#record-bar').hidden = !recording;
+  if (recording) $('#record-lesson').textContent = state.lessons.find(l => l.id === recording.lessonId)?.name || '';
+  btn.disabled = !!recording;
+  btn.textContent = !recording ? '● 녹음' : recording.lessonId === ui.selected ? '● 녹음 중' : '다른 수업 녹음 중';
 }
 
 // ════════════════════════════════════════════
@@ -661,6 +797,11 @@ function bindEvents() {
   fileInput.onchange = () => addFiles([...fileInput.files]);
 
   $('#export-all').onclick = exportAll;
+  $('#record-btn').onclick = startRecording;
+  $('#record-stop').onclick = stopRecording;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepScreenOn() });
+  window.addEventListener('beforeunload', e => { if (recording) e.preventDefault() });
+
   $('#backup').onclick = exportBackup;
   const restoreInput = $('#restore-input');
   $('#restore').onclick = () => restoreInput.click();
@@ -688,6 +829,7 @@ async function init() {
     return;
   }
   bindEvents();
+  await recoverRecordings().catch(() => {});  // 복구가 안 돼도 앱은 열려야 해요. 조각은 남아 다음에 다시 시도돼요.
   await renderList();
 }
 
